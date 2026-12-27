@@ -1,0 +1,3 @@
+games/*.json
+games/*.tmp
+__pycache__/

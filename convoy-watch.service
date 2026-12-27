@@ -1,0 +1,15 @@
+# Example systemd unit. Adjust User and paths.
+[Unit]
+Description=Convoy Watch game
+After=network.target
+[Service]
+User=convoy
+WorkingDirectory=/srv/convoy-watch
+ExecStart=/usr/bin/python3 server.py
+Environment=HOST=127.0.0.1 PORT=8037
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/convoy-watch/games
+[Install]
+WantedBy=multi-user.target

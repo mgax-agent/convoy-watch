@@ -1,15 +1,20 @@
-# Example systemd unit. Adjust User and paths.
 [Unit]
-Description=Convoy Watch game
+Description=Convoy Watch game (localhost only, reached through a private proxy or VPN)
 After=network.target
+
 [Service]
 User=convoy
 WorkingDirectory=/srv/convoy-watch
 ExecStart=/usr/bin/python3 server.py
-Environment=HOST=127.0.0.1 PORT=8037
+# No login: never bind this to anything but localhost.
+Environment=HOST=127.0.0.1 PORT=8037 PYTHONDONTWRITEBYTECODE=1
 Restart=on-failure
+RestartSec=5
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/srv/convoy-watch/games
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/convoy-watch/games /srv/convoy-watch/feedback
+
 [Install]
 WantedBy=multi-user.target

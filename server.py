@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Serves public/ and stores battle records. Standard library only.
+"""Serves public/ and stores battle records and feedback. Standard library only.
 
-GET  /        the game
-POST /games   one battle record, saved as games/<id>.json
-Settings (environment): HOST (127.0.0.1), PORT (8037), GAMES_DIR (./games)
+GET  /          the game
+POST /games     one battle record, saved as games/<id>.json
+POST /feedback  one comment on a point, saved as feedback/<id>.json
+Settings (environment): HOST (127.0.0.1), PORT (8037), GAMES_DIR (./games),
+FEEDBACK_DIR (./feedback)
 """
 import json, os, re, tempfile
 from functools import partial
@@ -11,7 +13,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-GAMES = Path(os.environ.get("GAMES_DIR", ROOT / "games"))
+STORES = {
+    "games": Path(os.environ.get("GAMES_DIR", ROOT / "games")),
+    "feedback": Path(os.environ.get("FEEDBACK_DIR", ROOT / "feedback")),
+}
 MAX_BYTES = 1_000_000
 MAX_FILES = 5000
 
@@ -33,7 +38,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         self.close_connection = True
-        if self.path.rstrip("/").rsplit("/", 1)[-1] != "games":
+        store = STORES.get(self.path.rstrip("/").rsplit("/", 1)[-1])
+        if store is None:
             return self.reply(404, "not found")
         # Requiring JSON makes browsers block cross-site posts (no CORS headers here)
         if self.headers.get_content_type() != "application/json":
@@ -45,24 +51,25 @@ class Handler(SimpleHTTPRequestHandler):
         if not 0 < size <= MAX_BYTES:
             return self.reply(413, "too large")
         try:
-            game = json.loads(self.rfile.read(size))
-            gid = game["id"]
-            if not re.fullmatch(r"g[a-z0-9]{6,30}", gid):
+            record = json.loads(self.rfile.read(size))
+            rid = record["id"]
+            if not re.fullmatch(r"g[a-z0-9]{6,30}", rid):
                 raise ValueError
         except (ValueError, KeyError, TypeError):
             return self.reply(400, "bad record")
-        target = GAMES / f"{gid}.json"
-        if not target.exists() and sum(1 for _ in GAMES.glob("*.json")) >= MAX_FILES:
+        target = store / f"{rid}.json"
+        if not target.exists() and sum(1 for _ in store.glob("*.json")) >= MAX_FILES:
             return self.reply(507, "store full")
-        fd, tmp = tempfile.mkstemp(dir=GAMES, suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(dir=store, suffix=".tmp")
         with os.fdopen(fd, "w") as f:
-            json.dump(game, f, separators=(",", ":"))
+            json.dump(record, f, separators=(",", ":"))
         os.replace(tmp, target)
         self.reply(201, "saved")
 
 
 if __name__ == "__main__":
-    GAMES.mkdir(parents=True, exist_ok=True)
+    for store in STORES.values():
+        store.mkdir(parents=True, exist_ok=True)
     addr = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8037"))
     print("Convoy Watch on http://%s:%d" % addr, flush=True)
     ThreadingHTTPServer(addr, partial(Handler, directory=str(ROOT / "public"))).serve_forever()

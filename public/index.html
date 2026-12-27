@@ -14,15 +14,18 @@ h1,h2,p{margin:0 0 8px}h1{font-size:32px;line-height:1.05}h2{font-size:22px;line
 #top{display:flex;justify-content:space-between;align-items:center;padding:6px 12px;gap:10px}#clk{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}#st{color:var(--dim);font-size:14px;text-align:right}
 #mapbox{position:relative}canvas{display:block;width:100%;touch-action:none}
 #zoom{position:absolute;right:8px;top:8px}
-#ui,#rep{padding:8px 10px 20px}
+#ui,#rep{padding:8px 10px 64px}
 .row{display:grid;gap:6px;margin-bottom:6px}.r4{grid-template-columns:repeat(4,minmax(0,1fr))}.r5{grid-template-columns:repeat(5,minmax(0,1fr))}.r3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .u{text-align:left;line-height:1.2;padding:5px 7px}.u b{display:block}.u small{display:block;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden}.u i{display:block;height:4px;background:var(--own);margin-top:3px}
 #hint{min-height:24px;color:var(--warn)}#log p{margin:0;font-size:14px;color:var(--dim)}#log .hot{color:var(--hot)}
-#intro{padding:20px 16px;max-width:640px;margin:auto}#intro li{margin-bottom:6px}#intro ul{padding-left:20px}
+#intro{padding:20px 16px 64px;max-width:640px;margin:auto}#intro li{margin-bottom:6px}#intro ul{padding-left:20px}
 .go{background:var(--warn);color:#22303a;font-weight:700;padding:10px 20px}
 #scr{width:100%;height:36px;accent-color:var(--warn);margin:0}#marks{position:relative;height:12px;margin:0 8px}#marks i{position:absolute;width:3px;height:12px;background:var(--warn)}
 #card{background:var(--panel);border-radius:8px;padding:12px;margin:8px 0;min-height:190px}#card p{margin-bottom:8px}#card .you{color:var(--own);margin:0}
-#note{width:100%;font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--dim);border-radius:6px;padding:8px;min-height:64px}#saved{font-size:14px;color:var(--dim)}
+#note,#fbText{width:100%;font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--dim);border-radius:6px;padding:8px;min-height:64px}#saved{font-size:14px;color:var(--dim)}
+#fbOpen,#fbBar{position:fixed;right:10px;bottom:10px;z-index:5;border-color:var(--dim)}#fbBar{left:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--warn);color:#22303a;border-radius:6px;padding:6px 6px 6px 12px}
+#fbStop{flex:none}#fbForm{position:fixed;inset:0;z-index:6;touch-action:none}#fbDot{position:absolute;width:26px;height:26px;margin:-13px;border:3px solid var(--warn);border-radius:50%;box-shadow:0 0 0 2px #0008}
+#fbBox{position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:auto;padding:12px;background:var(--panel);border-top:2px solid var(--warn)}#fbBox button{background:var(--bg)}#fbBox .go{background:var(--warn)}
 #list button{display:block;width:100%;text-align:left;margin-bottom:4px}
 @media(min-width:860px){#app.play{grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr)}#top{grid-column:1/-1}#rep{max-height:calc(100vh - 50px);overflow:auto}}
 </style></head><body>
@@ -52,6 +55,11 @@ h1,h2,p{margin:0 0 8px}h1{font-size:32px;line-height:1.05}h2{font-size:22px;line
 <h2>All decisions</h2><div id="list"></div>
 <h2><label for="note">Note about this battle</label></h2><textarea id="note" maxlength="2000" placeholder="What was fun, dull or confusing?"></textarea><p id="saved" role="status"></p></div>
 </main>
+<button id="fbOpen">Feedback</button>
+<div id="fbBar" hidden><span>Tap the point you want to comment on. You can still move the map.</span><button id="fbStop">Cancel</button></div>
+<div id="fbForm" hidden><i id="fbDot"></i><div id="fbBox"><p><label for="fbText" id="fbWhat"></label></p>
+<div class="row r3"><button id="fbSave" class="go">Save</button><button id="fbCancel">Cancel</button><span id="fbMsg" role="status"></span></div>
+<textarea id="fbText" maxlength="2000" placeholder="What about this point?"></textarea></div></div>
 <script src="sim.js"></script>
 <script>{
 const $=i=>document.getElementById(i),cvs=$('cv'),X=cvs.getContext('2d');
@@ -156,17 +164,41 @@ $('rPlay').onclick=()=>{if(rp.t>=G.t-.1){showDec(0,true)}rp.on=!rp.on;rui()};
 $('scr').oninput=()=>{const t=+$('scr').value;let i=0;G.dec.forEach((d,j)=>{if(d.t<=t+.05)i=j});showDec(i);rp.t=t;rp.on=false;rui()};
 $('rStop').onclick=()=>{rp.stop=!rp.stop;$('rStop').setAttribute('aria-pressed',rp.stop)};$('rTruth').onclick=()=>{rp.truth=!rp.truth;$('rTruth').setAttribute('aria-pressed',rp.truth);draw()};
 // Battle records: POSTed to server.py, one JSON file per battle. Saving again (e.g. an edited note) overwrites.
+const newId=()=>'g'+Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36);
 let saving=Promise.resolve(),nt=0;
-function save(){const g=G;g.id=g.id||'g'+Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36);const show=m=>{if(G===g)$('saved').textContent=m};show('Saving battle record...');
+function save(){const g=G;g.id=g.id||newId();const show=m=>{if(G===g)$('saved').textContent=m};show('Saving battle record...');
   g.at=g.at||new Date().toISOString();const body=JSON.stringify({id:g.id,at:g.at,title:g.res.title,note:g.note||'',...record(g)});
   saving=saving.then(async()=>{try{const r=await fetch('games',{method:'POST',headers:{'Content-Type':'application/json'},body});if(!r.ok)throw Error('server said '+r.status);show('Battle record saved.')}catch(e){show('Battle record not saved: '+e.message)}})}
 $('note').oninput=()=>{G.note=$('note').value;clearTimeout(nt);nt=setTimeout(save,1200)};
 $('note').onblur=()=>{if(nt){clearTimeout(nt);nt=0;save()}};
+// Feedback on a point: freezes the game, takes one tap anywhere, then a comment. POSTed to server.py, one JSON file each.
+// Listening in the capture phase keeps the tap from also giving an order; dragging and pinching the map still work.
+let fb=null; // null, 'pick', or the feedback being written
+const r2=v=>Math.round(v*100)/100;
+function fbMode(v){fb=v;$('fbOpen').hidden=!!v;$('fbBar').hidden=v!=='pick';$('fbForm').hidden=!v||v==='pick'}
+$('fbOpen').onclick=()=>{fbMode('pick');if(mode==='play'){ui();draw()}};$('fbStop').onclick=$('fbCancel').onclick=()=>fbMode(null);
+function mapState(){view();const a=[-ox/k,-oy/k],b=[(cvs._w-ox)/k,(cvs._h-oy)/k];
+  return{zoom:r2(V.z),center:[r2(V.x),r2(V.y)],visible:[...a,...b].map(r2),size:[r2(cvs._w),r2(cvs._h)]}} // miles, except size
+function nearby(mx,my){const c=G.c,o=mode==='replay'?[]:[['Convoy',c.x,c.y],...G.fl.filter(f=>f.st==='air').map(f=>[f.n,f.x,f.y]),...Object.values(G.con).map(q=>[q.type||q.label||q.id,q.x,q.y])];
+  if(mode==='replay'){const f=near(rp.t);o.push(['Real convoy',...f.c],...f.f.map(q=>[q[0],q[1],q[2]]),...f.r.map(q=>[q[0],q[1],q[2]]))}
+  return o.filter(q=>Math.hypot(px(q[1])-mx,py(q[2])-my)<40).map(q=>[q[0],r2(q[1]),r2(q[2])])}
+addEventListener('click',e=>{if(fb!=='pick'||e.target.closest('#fbBar'))return;e.preventDefault();e.stopPropagation();const onMap=e.target===cvs;if(onMap&&moved)return;
+  const d={screen:mode,tap:[r2(e.clientX),r2(e.clientY)],window:[innerWidth,innerHeight],scroll:r2(scrollY)};let what;
+  if(G){G.id=G.id||newId();Object.assign(d,{v:G.v,game:G.id,seed:G.seed,tick:G.n,clock:clock(G.t),orders:G.ord.slice(),map:mapState()});
+    if(mode==='play')Object.assign(d,{speed:RATES[rate][1],selected:NU[sel]||null});else d.replay={t:r2(rp.t),clock:clock(rp.t),decision:G.dec[rp.di].title,truth:rp.truth}}
+  if(onMap){const[mx,my]=at(e);d.point={x:r2((mx-ox)/k),y:r2((my-oy)/k),near:nearby(mx,my)};what=`Map at ${Math.round(d.point.x)}, ${Math.round(d.point.y)}, zoom ${V.z.toFixed(1)}`}
+  else{const t=e.target.closest('button,p,li,h1,h2,span,label,input,textarea')||e.target,s=(t.innerText||t.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,200);d.element={tag:t.tagName.toLowerCase(),id:t.id,data:{...t.dataset},text:s};what=s.slice(0,60)||'This part of the screen'}
+  $('fbWhat').textContent=what;$('fbMsg').textContent='';$('fbDot').style.left=e.clientX+'px';$('fbDot').style.top=e.clientY+'px';fbMode(d);$('fbText').focus()},true);
+$('fbSave').onclick=async()=>{const text=$('fbText').value.trim();if(!text){$('fbMsg').textContent='Write a comment first.';return}
+  const b=$('fbSave');b.disabled=true;$('fbMsg').textContent='Saving...';fb.id=fb.id||newId();
+  try{const r=await fetch('feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:fb.id,at:new Date().toISOString(),text,...fb})});if(!r.ok)throw Error('server said '+r.status);
+    $('fbText').value='';fbMode(null);$('fbOpen').textContent='Feedback saved';setTimeout(()=>$('fbOpen').textContent='Feedback',2000)}
+  catch(e){$('fbMsg').textContent='Not saved: '+e.message}b.disabled=false};
 // Main loop
 function play(g){G=g||newGame();mode='play';sel=-1;rate=0;alertN=G.alert;setV(1,W/2,H/2);document.documentElement.classList.remove('red');$('intro').hidden=true;$('app').hidden=false;$('app').className='play';$('ui').hidden=false;$('rep').hidden=true;hint('Paused. Give orders, then press Normal.');ui();size();scrollTo(0,0)}
 $('start').onclick=()=>play();$('again').onclick=()=>{if(nt){clearTimeout(nt);nt=0;save()}play()};
 let was=performance.now(),acc=0,uit=0;
-function loop(now){const dt=Math.min(.1,(now-was)/1000);was=now;if(mode==='play')G.wall=(G.wall||0)+dt;
+function loop(now){const dt=Math.min(.1,(now-was)/1000);was=now;if(fb)return requestAnimationFrame(loop);if(mode==='play')G.wall=(G.wall||0)+dt;
   if(mode==='play'&&rate){acc+=dt*RATES[rate][0];while(acc>=.1&&!G.over){acc-=.1;step(G,.1);if(G.alert!==alertN){alertN=G.alert;if(rate>1){rate=1;hint('Slowed down: '+G.log[G.log.length-1].m);acc=0;ui()}}}
     draw();if(now-uit>250){uit=now;ui()}if(G.over)startReplay()}
   else if(mode==='replay'&&rp.on){const f=near(rp.t);rp.t=Math.min(G.t,rp.t+dt*(f.m.length?.8:f.r.some(r=>r[0]==='bf')?2.5:6));const n=G.dec[rp.di+1];if(n&&rp.t>=n.t){rp.t=rp.stop?n.t:rp.t;if(rp.stop)rp.on=false;showDec(rp.di+1)}if(rp.t>=G.t)rp.on=false;rui()}

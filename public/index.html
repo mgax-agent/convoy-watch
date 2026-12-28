@@ -145,7 +145,11 @@ function drawReplay(){
   const f=near(rp.t),c={x:f.c[0],y:f.c[1]};view();ground('#54222e','#66303c');
   const [bx,by,be,bq]=f.b;ring(bx,by,be,C.unk,[6,4],'#ffd97a18');text(bq===2?'Convoy believed here':bq?'Probably around here':'Search area',px(bx)-50,py(by)-be*k-5,C.unk);
   if(rp.truth){X.globalAlpha=.85;if(f.rad)ring(c.x,c.y,S.bearEsm,'#a9e4f555',[2,6]);for(const q of f.f){sym(q[1],q[2],'own',C.own);if(q[0]==='aew')text('Eye',px(q[1])+9,py(q[2])+4,C.own)}sym(c.x,c.y,'neu',C.own);text('Real convoy',px(c.x)+10,py(c.y)+4,C.own);X.globalAlpha=1}
-  let last=null;for(const r of f.r){if(r[0]==='bear')ring(r[1],r[2],S.bearRadar,'#ff8a7055',[],'#ff8a700c');sym(r[1],r[2],'hot',r[0]==='bf'&&!r[3]?'#c79a95':C.hot);if(!last||Math.hypot(last[1]-r[1],last[2]-r[2])*k>40){text({bear:'Bear',bf:'Backfires',jam:'Jammer'}[r[0]],px(r[1])+10,py(r[2])-6,C.hot);last=r}}
+  const radar=(x,y,d)=>ring(x,y,d,'#ff8a70bb',[],'#ff8a7012');text('Red circles: radar range',cvs._w,cvs._h-10,C.hot);
+  for(const r of f.r)if(r[0]==='bear')radar(r[1],r[2],S.bearRadar);
+  // Bombers search as a group, from its centre
+  for(const g of new Set(f.r.map(r=>r[4]).filter(Boolean))){const m=f.r.filter(r=>r[4]===g),av=i=>m.reduce((s,r)=>s+r[i],0)/m.length;radar(av(1),av(2),S.bfRadar)}
+  let last=null;for(const r of f.r){sym(r[1],r[2],'hot',r[0]==='bf'&&!r[3]?'#c79a95':C.hot);if(!last||Math.hypot(last[1]-r[1],last[2]-r[2])*k>40){text({bear:'Bear',bf:'Backfires',jam:'Jammer'}[r[0]],px(r[1])+10,py(r[2])-6,C.hot);last=r}}
   for(const m of f.m){X.fillStyle='#fff';X.beginPath();X.arc(px(m[0]),py(m[1]),3,0,7);X.fill()}
   const d=G.dec[rp.di];if(d&&Math.abs(rp.t-d.t)<4){ring(d.x,d.y,16/k,C.unk);ring(d.x,d.y,20/k,C.unk)}
 }

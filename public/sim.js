@@ -125,7 +125,7 @@ function advance(G, dt) {
 const r1 = v => Math.round(v * 10) / 10;
 function frame(G) {
   G.frames.push({ t: r1(G.t * 10) / 10, c: [r1(G.c.x), r1(G.c.y)], rad: G.radar, b: [r1(G.bel.x), r1(G.bel.y), r1(G.bel.err), G.bel.q],
-    r: G.red.filter(r => live(G, r) && r.k !== 'air').map(r => [r.k, r1(r.x), r1(r.y), r.loaded ? 1 : 0]),
+    r: G.red.filter(r => live(G, r) && r.k !== 'air').map(r => [r.k, r1(r.x), r1(r.y), r.loaded ? 1 : 0, r.k === 'bf' && r.emit ? r.g : 0]) /* last: group, while its radar is on */,
     f: G.fl.filter(f => f.st === 'air').map(f => [f.k, r1(f.x), r1(f.y)]), m: G.mis.map(m => [r1(m.x), r1(m.y)]), s: G.ships.filter(s => s.hp > 0).length });
 }
 const live = (G, r) => r.alive && !r.gone && G.t > (r.t0 || 0);

@@ -34,7 +34,7 @@ h1,h2,p{margin:0 0 8px}h1{font-size:32px;line-height:1.05}h2{font-size:22px;line
 <ul><li><b>Give orders:</b> tap a unit, then tap the map to send it there, or tap a contact to intercept it. Tapping the convoy card lets you change its course. Pinch to zoom, drag to move the map.</li>
 <li><b>Ship radar</b> sees high flyers far away, but bombers come in low, and Bears hear it from much farther. Your SAM destroyer reacts faster if it is already on when missiles arrive.</li>
 <li><b>Eye helicopters</b> see low flyers at long range, but are slow. The Bears hear them too and search around them.</li>
-<li><b>Fighters</b> carry four shots per pair, then need about 35 minutes on deck. Patrols attack nearby hostiles by themselves.</li>
+<li><b>Fighters</b> carry four shots per pair, then need about 35 minutes on deck. Patrols attack nearby hostiles by themselves. Pairs that go more than 80 miles from the carrier need radio to get home, and the Soviets may hear where you are.</li>
 <li><b>Bombers fire from 70 miles.</b> Kill them before that. What gets through faces one SAM destroyer with 22 missiles, two point-defence frigates, then decoys.</li></ul>
 <p>Colours: blue is yours, yellow is unknown, red is hostile. A dashed line is a bearing without a distance.</p>
 <button class="go" id="start">Take command</button></section>
@@ -71,7 +71,7 @@ $('rates').onclick=e=>{const b=e.target.closest('button');if(b){rate=+b.dataset.
 const NU=['White','Blue','Gold','Black','Eye 1','Eye 2','Eye 3','Convoy'];
 $('units').innerHTML=NU.map((n,i)=>`<button class="u" data-u="${i}"><b>${n}</b><small></small><small></small><i></i></button>`).join('');
 $('units').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.u;sel=sel===i?-1:i;
-  hint(sel<0?'':i===7?'Tap the map to set the convoy\u2019s course.':i<4?`${NU[i]}: tap the map to patrol there, or a contact to intercept.`:`${NU[i]}: tap the map to station it there.`);ui()};
+  hint(sel<0?'':i===7?'Tap the map to set the convoy\u2019s course.':i<4?`${NU[i]}: tap the map to patrol there, or a contact to intercept.`:`${NU[i]}: tap the map to station it there.`);ui();draw()};
 function hint(m){$('hint').textContent=m}
 $('bRad').onclick=()=>{act(G,'radar',!G.radar);ui()};
 $('bEye').onclick=()=>{act(G,'eye',!G.aewRadar);ui()};
@@ -119,7 +119,7 @@ function drawPlay(){
   view();ground('#0f4056','#1a5169');const c=G.c;
   if(G.radar)ring(c.x,c.y,S.shipHi,'#a9e4f588',[],'#a9e4f50a');
   for(const f of G.fl)if(f.k==='aew'&&f.st==='air'&&G.aewRadar)ring(f.x,f.y,S.aewRange,'#a9e4f566',[4,5],'#a9e4f510');
-  ring(c.x,c.y,S.launchAt,'#ff8a7088',[2,6]);
+  ring(c.x,c.y,S.launchAt,'#ff8a7088',[2,6]);if(sel>=0&&sel<4){ring(c.x,c.y,S.quiet,'#ffd97a99',[8,5]);text('Radio needed beyond',px(c.x)-55,py(c.y-S.quiet)-5,C.unk)}
   line(c.x,c.y,G.way.x,G.way.y,'#a9e4f544',[2,5]);
   for(const n of G.neut){X.globalAlpha=.6;sym(n.x,n.y,'neu',C.neu);X.globalAlpha=1}
   for(const id in G.brg){const b=G.brg[id];line(c.x,c.y,c.x+Math.cos(b.a)*600,c.y+Math.sin(b.a)*600,C.hot,[7,6]);const d=Math.min(110,(cvs._w/2)/k*.8);text(b.n,px(c.x+Math.cos(b.a)*d)+6,py(c.y+Math.sin(b.a)*d),C.hot)}
@@ -153,7 +153,7 @@ function showDec(i,seek){rp.di=clamp(i,0,G.dec.length-1);const d=G.dec[rp.di];if
   $('card').innerHTML=`<h2>${clock(d.t)} ${d.title}</h2><p>${d.why}</p><p class="you">Meanwhile, your side: ${d.you}</p>`;rui()}
 function rui(){$('clk').textContent=clock(rp.t);$('st').textContent=`Decision ${rp.di+1} of ${G.dec.length}`;$('scr').value=rp.t;$('rPlay').textContent=rp.on?'Pause':'Play';draw()}
 function summary(){const s=G.stats,f=G.dec.find(d=>/^NATO warship|identifies the convoy|finds? .*convoy/.test(d.title)),L=G.res.lost;
-  const how=f?(f.title.startsWith('NATO')?`Your ship radars gave you away at ${clock(f.t)}.`:`A Bear got close enough to identify you at ${clock(f.t)}.`):G.ordered?'The Bears never pinned you down, so the raid flew on a guess.':'The Bears never pinned you down.';
+  const how=f?(f.title.startsWith('NATO')?`Your ship radars gave you away at ${clock(f.t)}.`:`A Bear got close enough to identify you at ${clock(f.t)}.`):G.dec.some(d=>d.title==='Fighter radio overheard')?'The Bears never pinned you down, but fighter radio gave away roughly where you were.':G.ordered?'The Bears never pinned you down, so the raid flew on a guess.':'The Bears never pinned you down.';
   return `${L} of 10 merchants lost. ${s.bfKill} of ${s.bf} bombers shot down, ${s.early||0} before firing. ${s.fired} missiles fired, ${s.dart+s.wolf} shot down, ${s.soft} decoyed, ${s.hits} hit. ${how}`}
 function startReplay(){mode='replay';document.documentElement.classList.add('red');$('ui').hidden=true;$('rep').hidden=false;setV(1,W/2,H/2);
   $('rt').textContent=G.res.title;$('rs').textContent=summary();$('scr').max=G.t;$('marks').innerHTML=G.dec.map(d=>`<i style="left:${d.t/G.t*100}%"></i>`).join('');
@@ -173,10 +173,11 @@ $('note').oninput=()=>{G.note=$('note').value;clearTimeout(nt);nt=setTimeout(sav
 $('note').onblur=()=>{if(nt){clearTimeout(nt);nt=0;save()}};
 // Feedback on a point: freezes the game, takes one tap anywhere, then a comment. POSTed to server.py, one JSON file each.
 // Listening in the capture phase keeps the tap from also giving an order; dragging and pinching the map still work.
-let fb=null; // null, 'pick', or the feedback being written
+let ft=0,fb=null; // fb: null, 'pick', or the feedback being written
 const r2=v=>Math.round(v*100)/100;
 function fbMode(v){fb=v;$('fbOpen').hidden=!!v;$('fbBar').hidden=v!=='pick';$('fbForm').hidden=!v||v==='pick'}
-$('fbOpen').onclick=()=>{fbMode('pick');if(mode==='play'){ui();draw()}};$('fbStop').onclick=$('fbCancel').onclick=()=>fbMode(null);
+$('fbOpen').onclick=()=>{fbMode('pick');if(mode==='play'){ui();draw()}};$('intro').onclick=$('app').onclick=()=>{}; // without these, Safari sends no click for a tap on plain text
+$('fbStop').onclick=$('fbCancel').onclick=()=>fbMode(null);
 function mapState(){view();const a=[-ox/k,-oy/k],b=[(cvs._w-ox)/k,(cvs._h-oy)/k];
   return{zoom:r2(V.z),center:[r2(V.x),r2(V.y)],visible:[...a,...b].map(r2),size:[r2(cvs._w),r2(cvs._h)]}} // miles, except size
 function nearby(mx,my){const c=G.c,o=mode==='replay'?[]:[['Convoy',c.x,c.y],...G.fl.filter(f=>f.st==='air').map(f=>[f.n,f.x,f.y]),...Object.values(G.con).map(q=>[q.type||q.label||q.id,q.x,q.y])];
@@ -192,7 +193,7 @@ addEventListener('click',e=>{if(fb!=='pick'||e.target.closest('#fbBar'))return;e
 $('fbSave').onclick=async()=>{const text=$('fbText').value.trim();if(!text){$('fbMsg').textContent='Write a comment first.';return}
   const b=$('fbSave');b.disabled=true;$('fbMsg').textContent='Saving...';fb.id=fb.id||newId();
   try{const r=await fetch('feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:fb.id,at:new Date().toISOString(),text,...fb})});if(!r.ok)throw Error('server said '+r.status);
-    $('fbText').value='';fbMode(null);$('fbOpen').textContent='Feedback saved';setTimeout(()=>$('fbOpen').textContent='Feedback',2000)}
+    $('fbText').value='';fbMode(null);$('fbOpen').textContent='Feedback saved';clearTimeout(ft);ft=setTimeout(()=>$('fbOpen').textContent='Feedback',2000)}
   catch(e){$('fbMsg').textContent='Not saved: '+e.message}b.disabled=false};
 // Main loop
 function play(g){G=g||newGame();mode='play';sel=-1;rate=0;alertN=G.alert;setV(1,W/2,H/2);document.documentElement.classList.remove('red');$('intro').hidden=true;$('app').hidden=false;$('app').className='play';$('ui').hidden=false;$('rep').hidden=true;hint('Paused. Give orders, then press Normal.');ui();size();scrollTo(0,0)}

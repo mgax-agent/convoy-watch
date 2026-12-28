@@ -29,8 +29,10 @@ Small browser game: 1980s North Atlantic, defend a convoy against Soviet search 
 - Use recorded battles to improve the game.
 - Played so far: two easy zero-loss wins, then after the Bears were strengthened a harder zero-loss win (2 missiles stopped by SAMs, 2 by point defence; 3 fighter pairs met the Backfires).
 - Always hunts the Bears and is happy with that. Likes that they run away.
+- After 5 or 6 battles on v3, no ship lost: fine but shallow. Too predictable (Bears come, get shot down, then the raid, usually not straight at the convoy). The map is small and has no land, but maybe not worth doing now.
+- v4 answers that: fighters that chase beyond `S.quiet` may be overheard on the way home, and losing a Bear can bring the raid forward. Not yet judged by Alex.
 - No decoys. Difficulty levels and a playable Soviet side: maybe later.
 
 ## Proposed, not yet agreed
-- Bait: a Bear draws fighters off, and the raid is timed for when they are chasing or rearming.
+- Vary the opening: number of Bears, their routes and their timing.
 - Ship radar's only real job is getting the SAMs ready; it does not guide fighters.

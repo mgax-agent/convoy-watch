@@ -5,9 +5,10 @@ const S = { // tuning values
   capCruise: 6.7, capDash: 8.7, capFuel: 90, dashBurn: 2, shots: 4, pk: .6, shotRange: 8, shotGap: .8,
   aewSpeed: 1.85, aewFuel: 200, aewRange: 105, turnCap: 35, turnAew: 30,
   shipHi: 140, shipLo: 28, bearSpeed: 6.3, bearRadar: 105, bearEsm: 230, bfSpeed: 9, bfRadar: 75, launchAt: 70,
-  missile: 30, dartPk: .5, wolfPk: .38, chaff: .2, convoy: .25
+  missile: 30, dartPk: .5, wolfPk: .38, chaff: .2, convoy: .25,
+  quiet: 80, heard: .7 // fighters that went farther out than this need radio to get home, and may be overheard
 };
-const VERSION = 3; // raise when rules or tuning change
+const VERSION = 4; // raise when rules or tuning change
 // Seeded random numbers: seed + orders reproduce a battle (state is kept in G.rs)
 let rs = 1;
 const rnd = () => { rs = (rs + 0x6D2B79F5) | 0; let t = Math.imul(rs ^ (rs >>> 15), 1 | rs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -34,6 +35,7 @@ function newGame(seed = Math.floor(Math.random() * 2 ** 31)) {
   ['Eye 1', 'Eye 2', 'Eye 3'].forEach(n => G.fl.push({ n, k: 'aew', st: 'deck', jets: 1, shots: 0, fuel: S.aewFuel, x: c.x, y: c.y, ox: 0, oy: 0, tgt: 0, next: 0 }));
   Object.assign(G.fl[0], { st: 'air', oy: -40, y: c.y - 40, fuel: 80 });
   Object.assign(G.fl[4], { st: 'air', oy: -25, y: c.y - 25, fuel: 180 });
+  G.patience = R(130, 180); // when the raid goes without a position
   const flip = rnd() < .5;
   [0, 1].forEach(i => { const west = (i === 0) === flip;
     addRed(G, { k: 'bear', n: 'Bear ' + (i + 1), x: west ? 90 : 310, y: -10, t0: 5 + i * 15, emit: true, mode: 'search', wp: 0,
@@ -132,11 +134,11 @@ function flights(G, dt) {
   const t = G.t, C = G.c;
   for (const f of G.fl) {
     if (f.st === 'deck' || f.st === 'launch' || f.st === 'turn') { f.x = C.x; f.y = C.y; if (!cv(G)) { f.st = 'lost'; continue; } }
-    if (f.st === 'launch' && t >= f.next) { f.st = 'air'; f.next = 0; say(G, f.n + ' airborne.'); }
+    if (f.st === 'launch' && t >= f.next) { f.st = 'air'; f.next = 0; f.far = 0; say(G, f.n + ' airborne.'); }
     if (f.st === 'turn' && t >= f.next) { f.st = 'deck'; f.fuel = f.k === 'cap' ? S.capFuel : S.aewFuel; f.shots = f.k === 'cap' ? S.shots : 0; say(G, f.n + ' ready on deck.'); }
     if (f.st !== 'air') continue;
     const cap = f.k === 'cap', sp = cap ? S.capCruise : S.aewSpeed; let burn = 1;
-    const home = dist(f, C);
+    const home = dist(f, C); f.far = Math.max(f.far || 0, home);
     if (f.mode !== 'rtb' && f.fuel < home / sp + 7) { f.mode = 'rtb'; f.tgt = 0; say(G, f.n + ' low on fuel, returning.'); }
     if (cap && !f.shots && f.mode !== 'rtb') { f.mode = 'rtb'; f.tgt = 0; say(G, f.n + ' out of missiles, returning.'); }
     if (cap && f.mode !== 'rtb' && !f.tgt) { // CAP commits by itself on nearby hostiles
@@ -155,11 +157,20 @@ function flights(G, dt) {
         }
       }
     } else if (f.mode === 'rtb') {
-      if (go(f, C.x, C.y, sp, dt) && cv(G)) { G.deck = Math.max(G.deck, t) + 2; const slow = G.ships[0].hp < 2 ? 2 : 1; f.st = 'turn'; f.mode = ''; f.next = G.deck + (cap ? S.turnCap : S.turnAew) * slow; say(G, f.n + ' aboard, turning around.'); }
+      if (go(f, C.x, C.y, sp, dt) && cv(G)) { G.deck = Math.max(G.deck, t) + 2; const slow = G.ships[0].hp < 2 ? 2 : 1; f.st = 'turn'; f.mode = ''; f.next = G.deck + (cap ? S.turnCap : S.turnAew) * slow; say(G, f.n + ' aboard, turning around.'); if (cap) overheard(G, f); }
     } else go(f, C.x + f.ox, C.y + f.oy, sp, dt);
     f.fuel -= dt * burn;
     if (f.fuel <= 0 && f.st === 'air') { f.st = 'lost'; say(G, f.n + ' ditched, out of fuel.', true); }
   }
+}
+// A long chase ends in a long flight home, with radio calls that shore stations can take bearings on
+function overheard(G, f) {
+  if (f.far <= S.quiet || G.bel.q === 2 && G.bel.err < 45 || rnd() > S.heard) return;
+  G.bel.q = Math.min(G.bel.q, 1); G.bel.err = 130; fix(G, G.c, 45, 1);
+  for (const g of G.groups) if (g.state === 'in') g.leg = null;
+  for (const r of G.red) if (r.k === 'bear' && live(G, r) && r.mode === 'search') r.path.splice(r.wp, 0, ...around(G.bel));
+  say(G, `${f.n} needed radio to get home from ${Math.round(f.far)} miles out. They may have heard it.`);
+  decide(G, 'Fighter radio overheard', `Shore stations took bearings on fighters talking to their carrier on the way home. They had been ${Math.round(f.far)} miles out. The bearings cross within about 45 miles of the convoy, and everyone searching is sent there.`, G.bel);
 }
 function kill(G, r, f) {
   r.alive = false; const c = G.con[r.id]; say(G, `${f.n}: splash one ${r.k === 'bf' ? 'Backfire' : r.k === 'bear' ? 'Bear' : 'jammer'}.`, r.k === 'bear'); if (c) delete G.con[r.id]; delete G.brg[r.id];
@@ -218,7 +229,7 @@ function bears(G, dt) {
   }
 }
 
-function orderRaid(G, blind) {
+function orderRaid(G, blind, chance) {
   G.ordered = true; const b = G.bel, plan = pick(['mass', 'pincer', 'waves']), side = rnd() < .5;
   const N = { x: clamp(b.x + R(-60, 60), 20, 380), y: -10 }, F = { x: side ? -10 : W + 10, y: clamp(b.y - R(90, 170), 10, 250) };
   const mk = (n, p, at, name, j) => {
@@ -226,17 +237,22 @@ function orderRaid(G, blind) {
     for (let i = 0; i < n; i++) addRed(G, { k: 'bf', g: g.id, x: p.x + R(-8, 8), y: p.y + R(-8, 8), off: (i - (n - 1) / 2) * 3.5, t0: at, loaded: true, sp: S.bfSpeed });
     if (j) addRed(G, { k: 'jam', g: g.id, x: p.x, y: p.y, t0: at, on: false });
   };
-  const t = G.t + 25, dN = dist(N, b), dF = dist(F, b);
+  const t = G.t + (chance ? 10 : 25), dN = dist(N, b), dF = dist(F, b);
   const T = { mass: 'All 12 Backfires go together from one direction with a jammer, to swamp the defence in a single blow.', pincer: 'Six Backfires from the north and six from the flank, timed to arrive together, so the fighters cannot meet both.', waves: 'Five Backfires first to draw the fighters and empty their missiles. Seven more follow about 40 minutes later, while the fighters should be rearming.' };
   if (plan === 'mass') mk(12, N, t, 'Main raid', 1);
   if (plan === 'pincer') { const d = (dN - dF) / S.bfSpeed; mk(6, N, t + Math.max(0, -d), 'North group', 1); mk(6, F, t + Math.max(0, d), 'Flank group'); }
   if (plan === 'waves') { mk(5, F, t, 'First wave'); mk(7, N, t + 40, 'Second wave', 1); }
   G.plan = plan;
-  decide(G, blind ? 'Raid ordered on a guess' : 'Raid ordered', (blind ? 'No firm position, but the convoy is about to slip away, so the bombers go to the best estimate and will search with their own radar. ' : `Position known to within about ${Math.round(b.err)} miles. `) + T[plan], b);
+  decide(G, blind ? 'Raid ordered on a guess' : 'Raid ordered', (chance ? 'Whoever shot down the Bear has used fuel and missiles, so the bombers waiting in the air are sent now, on the best estimate, to arrive while fighters are rearming. ' : blind ? 'No firm position, but the convoy is about to slip away, so the bombers go to the best estimate and will search with their own radar. ' : `Position known to within about ${Math.round(b.err)} miles. `) + T[plan], b);
 }
 function raid(G, dt) {
   const t = G.t, C = G.c, b = G.bel;
-  if (!G.ordered && ((b.q === 2 && b.err < 30 && t > 55) || t > 165)) orderRaid(G, !(b.q === 2 && b.err < 45));
+  if (!G.ordered) {
+    const known = b.q === 2 && b.err < 30;
+    // Each lost Bear may bring the raid forward, so it does not come on a fixed clock
+    if (G.stats.bear > (G.counted || 0)) { G.counted = G.stats.bear; if (!G.strikeAt && rnd() < .7) G.strikeAt = Math.max(55, t + R(5, 40)); }
+    if ((known && t > 55) || t > G.patience || t > G.strikeAt) orderRaid(G, !(b.q === 2 && b.err < 45), !known && t > G.strikeAt);
+  }
   for (const g of G.groups) {
     if (g.done || t < g.at) continue;
     const m = G.red.filter(r => r.k === 'bf' && r.g === g.id && r.alive && !r.gone), j = G.red.find(r => r.k === 'jam' && r.g === g.id && r.alive && !r.gone);

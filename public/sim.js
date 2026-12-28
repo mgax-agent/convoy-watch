@@ -4,11 +4,10 @@ const W = 400, H = 440, END = 300;
 const S = { // tuning values
   capCruise: 6.7, capDash: 8.7, capFuel: 90, dashBurn: 2, shots: 4, pk: .6, shotRange: 8, shotGap: .8,
   aewSpeed: 1.85, aewFuel: 200, aewRange: 105, turnCap: 35, turnAew: 30,
-  shipHi: 140, shipLo: 28, bearSpeed: 6.3, bearRadar: 105, bearEsm: 230, bfSpeed: 9, bfRadar: 75, launchAt: 70,
-  missile: 30, dartPk: .5, wolfPk: .38, chaff: .2, convoy: .25,
-  quiet: 80, heard: .7 // fighters that went farther out than this need radio to get home, and may be overheard
+  shipHi: 140, shipLo: 28, bearSpeed: 6.3, bearRadar: 140, bearEsm: 230, bfSpeed: 9, bfRadar: 75, launchAt: 70,
+  missile: 30, dartPk: .5, wolfPk: .38, chaff: .2, convoy: .25
 };
-const VERSION = 4; // raise when rules or tuning change
+const VERSION = 5; // raise when rules or tuning change
 // Seeded random numbers: seed + orders reproduce a battle (state is kept in G.rs)
 let rs = 1;
 const rnd = () => { rs = (rs + 0x6D2B79F5) | 0; let t = Math.imul(rs ^ (rs >>> 15), 1 | rs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -134,11 +133,11 @@ function flights(G, dt) {
   const t = G.t, C = G.c;
   for (const f of G.fl) {
     if (f.st === 'deck' || f.st === 'launch' || f.st === 'turn') { f.x = C.x; f.y = C.y; if (!cv(G)) { f.st = 'lost'; continue; } }
-    if (f.st === 'launch' && t >= f.next) { f.st = 'air'; f.next = 0; f.far = 0; say(G, f.n + ' airborne.'); }
+    if (f.st === 'launch' && t >= f.next) { f.st = 'air'; f.next = 0; say(G, f.n + ' airborne.'); }
     if (f.st === 'turn' && t >= f.next) { f.st = 'deck'; f.fuel = f.k === 'cap' ? S.capFuel : S.aewFuel; f.shots = f.k === 'cap' ? S.shots : 0; say(G, f.n + ' ready on deck.'); }
     if (f.st !== 'air') continue;
     const cap = f.k === 'cap', sp = cap ? S.capCruise : S.aewSpeed; let burn = 1;
-    const home = dist(f, C); f.far = Math.max(f.far || 0, home);
+    const home = dist(f, C);
     if (f.mode !== 'rtb' && f.fuel < home / sp + 7) { f.mode = 'rtb'; f.tgt = 0; say(G, f.n + ' low on fuel, returning.'); }
     if (cap && !f.shots && f.mode !== 'rtb') { f.mode = 'rtb'; f.tgt = 0; say(G, f.n + ' out of missiles, returning.'); }
     if (cap && f.mode !== 'rtb' && !f.tgt) { // CAP commits by itself on nearby hostiles
@@ -157,20 +156,11 @@ function flights(G, dt) {
         }
       }
     } else if (f.mode === 'rtb') {
-      if (go(f, C.x, C.y, sp, dt) && cv(G)) { G.deck = Math.max(G.deck, t) + 2; const slow = G.ships[0].hp < 2 ? 2 : 1; f.st = 'turn'; f.mode = ''; f.next = G.deck + (cap ? S.turnCap : S.turnAew) * slow; say(G, f.n + ' aboard, turning around.'); if (cap) overheard(G, f); }
+      if (go(f, C.x, C.y, sp, dt) && cv(G)) { G.deck = Math.max(G.deck, t) + 2; const slow = G.ships[0].hp < 2 ? 2 : 1; f.st = 'turn'; f.mode = ''; f.next = G.deck + (cap ? S.turnCap : S.turnAew) * slow; say(G, f.n + ' aboard, turning around.'); }
     } else go(f, C.x + f.ox, C.y + f.oy, sp, dt);
     f.fuel -= dt * burn;
     if (f.fuel <= 0 && f.st === 'air') { f.st = 'lost'; say(G, f.n + ' ditched, out of fuel.', true); }
   }
-}
-// A long chase ends in a long flight home, with radio calls that shore stations can take bearings on
-function overheard(G, f) {
-  if (f.far <= S.quiet || G.bel.q === 2 && G.bel.err < 45 || rnd() > S.heard) return;
-  G.bel.q = Math.min(G.bel.q, 1); G.bel.err = 130; fix(G, G.c, 45, 1);
-  for (const g of G.groups) if (g.state === 'in') g.leg = null;
-  for (const r of G.red) if (r.k === 'bear' && live(G, r) && r.mode === 'search') r.path.splice(r.wp, 0, ...around(G.bel));
-  say(G, `${f.n} needed radio to get home from ${Math.round(f.far)} miles out. They may have heard it.`);
-  decide(G, 'Fighter radio overheard', `Shore stations took bearings on fighters talking to their carrier on the way home. They had been ${Math.round(f.far)} miles out. The bearings cross within about 45 miles of the convoy, and everyone searching is sent there.`, G.bel);
 }
 function kill(G, r, f) {
   r.alive = false; const c = G.con[r.id]; say(G, `${f.n}: splash one ${r.k === 'bf' ? 'Backfire' : r.k === 'bear' ? 'Bear' : 'jammer'}.`, r.k === 'bear'); if (c) delete G.con[r.id]; delete G.brg[r.id];
@@ -178,7 +168,7 @@ function kill(G, r, f) {
   if (r.k === 'bear') { G.stats.bear++;
     const was = G.bel.q, better = G.bel.err > 55; if (better) fix(G, r, 55, 1);
     const o = G.red.find(q => q.k === 'bear' && live(G, q) && q.mode === 'search'); if (o && better) { o.path.splice(o.wp, 0, ...around(G.bel)); }
-    decide(G, r.n + ' stops reporting', (was === 2 ? 'The convoy had already been located, so the raid keeps the last position, which gets staler every minute.' : 'No convoy position was sent, but losing an aircraft to fighters says a carrier is close. The search centres on where it was lost.') + (o && better ? ' ' + o.n + ' is redirected there.' : ''), r); }
+    decide(G, r.n + ' stops reporting', (was === 2 ? 'The convoy had already been located, so the raid keeps the last position, which gets staler every minute.' : G.contact ? 'It had already reported a large group of ships on radar, though nobody has identified it. Losing an aircraft there makes a convoy more likely.' : 'No convoy position was sent, but losing an aircraft to fighters says a carrier is close. The search centres on where it was lost.') + (o && better ? ' ' + o.n + ' is redirected there.' : ''), r); }
 }
 
 // Search pattern around a hint, instead of a single look at one point
@@ -209,9 +199,11 @@ function bears(G, dt) {
     if (eye && G.bel.q < 2 && rnd() < .08 * dt && G.bel.err > 50) { if (fix(G, eye, 45, 1)) { r.path.splice(r.wp, 0, ...around(G.bel)); if (once(G, 'eye'))  decide(G, 'Helicopter radar heard', `${r.n} detected an airborne early-warning radar. The helicopter must belong to a carrier within about 60 miles, which narrows the search without giving a position. The Bears search around the helicopter, wherever it is.`, G.bel); } }
     // Own radar
     const dC = dist(r, C);
+    // A radar contact is a position, even before anyone knows what it is
+    if (dC < S.bearRadar && G.bel.q < 2 && G.bel.err > 20 && fix(G, C, 15, 1)) G.contact = true;
     if (run) { if (dC < S.bearRadar && r.mode === 'shadow') fix(G, C, 7, 2); r.vx = (r.x - ox) / dt; r.vy = (r.y - oy) / dt; continue; }
     if (r.mode === 'search') {
-      if (dC < S.bearRadar) { r.mode = 'look'; r.at = 'c'; decide(G, r.n + ': group of ships on radar', 'A large surface contact, but radar alone cannot tell a convoy from fishing or neutral traffic. It closes in to identify, which takes it nearer to any fighters.', C); }
+      if (dC < S.bearRadar) { r.mode = 'look'; r.at = 'c'; decide(G, r.n + ': group of ships on radar', 'A large surface contact. The position goes out by data link at once, but radar alone cannot tell a convoy from other traffic. The Bear closes in to identify, which takes it nearer to any fighters.', C); }
       else { const i = G.neut.findIndex(n => !n.seen && dist(n, r) < S.bearRadar * .7); if (i >= 0) { r.mode = 'look'; r.at = i; decide(G, r.n + ' investigates a contact', 'A surface contact of unknown type. Time spent checking it is time not spent searching.', G.neut[i]); } }
     }
     if (r.mode === 'look') {
@@ -243,7 +235,7 @@ function orderRaid(G, blind, chance) {
   if (plan === 'pincer') { const d = (dN - dF) / S.bfSpeed; mk(6, N, t + Math.max(0, -d), 'North group', 1); mk(6, F, t + Math.max(0, d), 'Flank group'); }
   if (plan === 'waves') { mk(5, F, t, 'First wave'); mk(7, N, t + 40, 'Second wave', 1); }
   G.plan = plan;
-  decide(G, blind ? 'Raid ordered on a guess' : 'Raid ordered', (chance ? 'Whoever shot down the Bear has used fuel and missiles, so the bombers waiting in the air are sent now, on the best estimate, to arrive while fighters are rearming. ' : blind ? 'No firm position, but the convoy is about to slip away, so the bombers go to the best estimate and will search with their own radar. ' : `Position known to within about ${Math.round(b.err)} miles. `) + T[plan], b);
+  decide(G, blind ? G.contact ? 'Raid ordered on a radar contact' : 'Raid ordered on a guess' : 'Raid ordered', (chance ? 'Whoever shot down the Bear has used fuel and missiles, so the bombers waiting in the air are sent now, on the best estimate, to arrive while fighters are rearming. ' : blind && G.contact ? 'Nobody has identified the convoy, but a Bear had a large group of ships on radar, so the bombers go there. ' : blind ? 'No firm position, but the convoy is about to slip away, so the bombers go to the best estimate and will search with their own radar. ' : `Position known to within about ${Math.round(b.err)} miles. `) + T[plan], b);
 }
 function raid(G, dt) {
   const t = G.t, C = G.c, b = G.bel;

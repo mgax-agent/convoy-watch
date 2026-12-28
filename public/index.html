@@ -33,8 +33,9 @@ h1,h2,p{margin:0 0 8px}h1{font-size:32px;line-height:1.05}h2{font-size:22px;line
 <p>North Atlantic, 1985. Get ten merchants through five hours of danger. Somewhere out there, two Bears are looking for you. If they find you, a dozen Backfires follow.</p>
 <ul><li><b>Give orders:</b> tap a unit, then tap the map to send it there, or tap a contact to intercept it. Tapping the convoy card lets you change its course. Pinch to zoom, drag to move the map.</li>
 <li><b>Ship radar</b> sees high flyers far away, but bombers come in low, and Bears hear it from much farther. Your SAM destroyer reacts faster if it is already on when missiles arrive.</li>
+<li><b>Bears</b> see ships on radar from 140 miles and report the position at once, so stop them before that. They come closer to identify you.</li>
 <li><b>Eye helicopters</b> see low flyers at long range, but are slow. The Bears hear them too and search around them.</li>
-<li><b>Fighters</b> carry four shots per pair, then need about 35 minutes on deck. Patrols attack nearby hostiles by themselves. Pairs that go more than 80 miles from the carrier need radio to get home, and the Soviets may hear where you are.</li>
+<li><b>Fighters</b> carry four shots per pair, then need about 35 minutes on deck. Patrols attack nearby hostiles by themselves.</li>
 <li><b>Bombers fire from 70 miles.</b> Kill them before that. What gets through faces one SAM destroyer with 22 missiles, two point-defence frigates, then decoys.</li></ul>
 <p>Colours: blue is yours, yellow is unknown, red is hostile. A dashed line is a bearing without a distance.</p>
 <button class="go" id="start">Take command</button></section>
@@ -119,7 +120,7 @@ function drawPlay(){
   view();ground('#0f4056','#1a5169');const c=G.c;
   if(G.radar)ring(c.x,c.y,S.shipHi,'#a9e4f588',[],'#a9e4f50a');
   for(const f of G.fl)if(f.k==='aew'&&f.st==='air'&&G.aewRadar)ring(f.x,f.y,S.aewRange,'#a9e4f566',[4,5],'#a9e4f510');
-  ring(c.x,c.y,S.launchAt,'#ff8a7088',[2,6]);if(sel>=0&&sel<4){ring(c.x,c.y,S.quiet,'#ffd97a99',[8,5]);text('Radio needed beyond',px(c.x)-55,py(c.y-S.quiet)-5,C.unk)}
+  ring(c.x,c.y,S.launchAt,'#ff8a7088',[2,6]);
   line(c.x,c.y,G.way.x,G.way.y,'#a9e4f544',[2,5]);
   for(const n of G.neut){X.globalAlpha=.6;sym(n.x,n.y,'neu',C.neu);X.globalAlpha=1}
   for(const id in G.brg){const b=G.brg[id];line(c.x,c.y,c.x+Math.cos(b.a)*600,c.y+Math.sin(b.a)*600,C.hot,[7,6]);const d=Math.min(110,(cvs._w/2)/k*.8);text(b.n,px(c.x+Math.cos(b.a)*d)+6,py(c.y+Math.sin(b.a)*d),C.hot)}
@@ -157,7 +158,7 @@ function showDec(i,seek){rp.di=clamp(i,0,G.dec.length-1);const d=G.dec[rp.di];if
   $('card').innerHTML=`<h2>${clock(d.t)} ${d.title}</h2><p>${d.why}</p><p class="you">Meanwhile, your side: ${d.you}</p>`;rui()}
 function rui(){$('clk').textContent=clock(rp.t);$('st').textContent=`Decision ${rp.di+1} of ${G.dec.length}`;$('scr').value=rp.t;$('rPlay').textContent=rp.on?'Pause':'Play';draw()}
 function summary(){const s=G.stats,f=G.dec.find(d=>/^NATO warship|identifies the convoy|finds? .*convoy/.test(d.title)),L=G.res.lost;
-  const how=f?(f.title.startsWith('NATO')?`Your ship radars gave you away at ${clock(f.t)}.`:`A Bear got close enough to identify you at ${clock(f.t)}.`):G.dec.some(d=>d.title==='Fighter radio overheard')?'The Bears never pinned you down, but fighter radio gave away roughly where you were.':G.ordered?'The Bears never pinned you down, so the raid flew on a guess.':'The Bears never pinned you down.';
+  const how=f?(f.title.startsWith('NATO')?`Your ship radars gave you away at ${clock(f.t)}.`:`A Bear got close enough to identify you at ${clock(f.t)}.`):G.contact?`A Bear had you on radar at ${clock(G.dec.find(d=>/on radar$/.test(d.title))?.t??G.t)}, but never identified you.`:G.ordered?'The Bears never pinned you down, so the raid flew on a guess.':'The Bears never pinned you down.';
   return `${L} of 10 merchants lost. ${s.bfKill} of ${s.bf} bombers shot down, ${s.early||0} before firing. ${s.fired} missiles fired, ${s.dart+s.wolf} shot down, ${s.soft} decoyed, ${s.hits} hit. ${how}`}
 function startReplay(){mode='replay';document.documentElement.classList.add('red');$('ui').hidden=true;$('rep').hidden=false;setV(1,W/2,H/2);
   $('rt').textContent=G.res.title;$('rs').textContent=summary();$('scr').max=G.t;$('marks').innerHTML=G.dec.map(d=>`<i style="left:${d.t/G.t*100}%"></i>`).join('');

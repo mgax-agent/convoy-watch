@@ -4,10 +4,10 @@ const W = 400, H = 440, END = 300;
 const S = { // tuning values
   capCruise: 6.7, capDash: 8.7, capFuel: 90, dashBurn: 2, shots: 4, pk: .6, shotRange: 8, shotGap: .8,
   aewSpeed: 1.85, aewFuel: 200, aewRange: 105, turnCap: 35, turnAew: 30,
-  shipHi: 140, shipLo: 28, bearSpeed: 6.3, bearRadar: 140, bearEsm: 230, bfSpeed: 9, bfRadar: 75, launchAt: 70,
+  shipHi: 140, shipLo: 28, bearSpeed: 6.3, bearRadar: 140, bearEsm: 230, esmErr: .06, bfSpeed: 9, bfRadar: 75, launchAt: 70,
   missile: 30, dartPk: .5, wolfPk: .38, chaff: .2, convoy: .25
 };
-const VERSION = 5; // raise when rules or tuning change
+const VERSION = 6; // raise when rules or tuning change
 // Seeded random numbers: seed + orders reproduce a battle (state is kept in G.rs)
 let rs = 1;
 const rnd = () => { rs = (rs + 0x6D2B79F5) | 0; let t = Math.imul(rs ^ (rs >>> 15), 1 | rs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -124,7 +124,7 @@ function advance(G, dt) {
 const r1 = v => Math.round(v * 10) / 10;
 function frame(G) {
   G.frames.push({ t: r1(G.t * 10) / 10, c: [r1(G.c.x), r1(G.c.y)], rad: G.radar, b: [r1(G.bel.x), r1(G.bel.y), r1(G.bel.err), G.bel.q],
-    r: G.red.filter(r => live(G, r) && r.k !== 'air').map(r => [r.k, r1(r.x), r1(r.y), r.loaded ? 1 : 0, r.k === 'bf' && r.emit ? r.g : 0]) /* last: group, while its radar is on */,
+    r: G.red.filter(r => live(G, r) && r.k !== 'air').map(r => [r.k, r1(r.x), r1(r.y), r.loaded ? 1 : 0, r.k === 'bf' && r.emit ? r.g : 0, r.brg && G.t - r.brg.t < 15 ? [Math.round(r.brg.a * 100) / 100, r1(r.brg.x), r1(r.brg.y)] : 0]) /* last two: group while its radar is on, bearing to a NATO radar and where it was taken */,
     f: G.fl.filter(f => f.st === 'air').map(f => [f.k, r1(f.x), r1(f.y)]), m: G.mis.map(m => [r1(m.x), r1(m.y)]), s: G.ships.filter(s => s.hp > 0).length });
 }
 const live = (G, r) => r.alive && !r.gone && G.t > (r.t0 || 0);
@@ -173,6 +173,26 @@ function kill(G, r, f) {
 
 // Search pattern around a hint, instead of a single look at one point
 const around = b => { const a = R(0, 6.28), d = Math.min(70, b.err); return [[b.x, b.y], ...[0, 1, 2].map(i => [clamp(b.x + Math.cos(a + i * 2.1) * d, 20, W - 20), clamp(b.y + Math.sin(a + i * 2.1) * d, 40, H - 20)])]; };
+// A radar heard gives one Bear a direction only. Two bearings on the same radar, at a good angle, cross at a position
+function hear(G, r, { id, p }) {
+  const t = G.t, ship = id === 'ship', a = Math.atan2(p.y - r.y, p.x - r.x) + R(-S.esmErr, S.esmErr);
+  r.brg = { id, a, t, x: r.x, y: r.y };
+  const o = G.red.find(q => q.k === 'bear' && q !== r && live(G, q) && q.brg && q.brg.id === id && t - q.brg.t < 15), s = o ? Math.abs(Math.sin(a - o.brg.a)) : 0;
+  if (s > .35) {
+    const err = clamp(S.esmErr * Math.max(dist(r, p), dist(o, p)) / s, 10, 60), had = G.bel.q;
+    if (ship) {
+      if (fix(G, p, err, 2)) for (const q of [r, o]) if (q.mode === 'search') q.mode = 'shadow';
+      if (had < 2) decide(G, 'Bearings cross on warship radar', `${o.n} and ${r.n} both hear a naval air-search radar. Their bearings cross, which gives a position to within about ${Math.round(err)} miles. Merchant ships do not carry that radar. This is the convoy.`, G.bel);
+    } else if (had < 2 && G.bel.err > 50 && fix(G, p, Math.max(45, err), 1)) {
+      for (const q of [r, o]) { q.hunt = null; if (q.mode === 'search') q.path.splice(q.wp, 0, ...around(G.bel)); }
+      decide(G, 'Bearings cross on a helicopter', `${o.n} and ${r.n} both hear the same airborne radar, and their bearings cross. A carrier should be somewhere near the helicopter, so both search around it.`, G.bel);
+    }
+    frame(G); // so the replay shows both bearings at this moment
+    return;
+  }
+  r.hunt = { x: clamp(r.x + Math.cos(a) * 200, 20, W - 20), y: clamp(r.y + Math.sin(a) * 200, 40, H - 20), t };
+  if (once(G, 'esm' + ship)) decide(G, ship ? 'Warship radar heard' : 'Helicopter radar heard', `${r.n} hears ${ship ? 'a naval air-search radar' : 'an airborne early-warning radar'}. One aircraft gets only a direction, not a distance, so it flies down the bearing with its own radar on. A second Bear hearing the same radar from another angle would give a position.`, r);
+}
 function bears(G, dt) {
   const t = G.t, C = G.c;
   if (G.stats.bear && !G.ordered && t < 150 && once(G, 'third')) {
@@ -190,13 +210,10 @@ function bears(G, dt) {
       const a = Math.atan2(r.y - chase.y, r.x - chase.x); go(r, r.x + Math.cos(a) * 50, r.y + Math.sin(a) * 50, S.bearSpeed, dt); r.x = clamp(r.x, 0, W); r.y = clamp(r.y, 0, H);
     }
     const run = chase && r.mode !== 'home';
-    // Listening for NATO radars
-    if (G.radar && dist(r, C) < S.bearEsm && rnd() < .25 * dt) {
-      const had = G.bel.q; if (fix(G, C, 22, 2) && had < 2) { decide(G, 'NATO warship radar heard', `${r.n} picked up naval air-search radar from ${Math.round(dist(r, C))} miles away, far outside its own radar range. Merchant ships do not carry that. This is the convoy.`, G.bel); }
-      if (r.mode === 'search' || r.mode === 'look') { r.mode = 'shadow'; }
-    }
-    const eye = G.aewRadar && G.fl.find(f => f.k === 'aew' && f.st === 'air' && dist(f, r) < S.bearEsm);
-    if (eye && G.bel.q < 2 && rnd() < .08 * dt && G.bel.err > 50) { if (fix(G, eye, 45, 1)) { r.path.splice(r.wp, 0, ...around(G.bel)); if (once(G, 'eye'))  decide(G, 'Helicopter radar heard', `${r.n} detected an airborne early-warning radar. The helicopter must belong to a carrier within about 60 miles, which narrows the search without giving a position. The Bears search around the helicopter, wherever it is.`, G.bel); } }
+    // Listening for NATO radars: ships first, else the nearest helicopter
+    let src = G.radar && dist(r, C) < S.bearEsm ? { id: 'ship', p: C } : null;
+    if (!src && G.aewRadar) for (const f of G.fl) if (f.k === 'aew' && f.st === 'air' && dist(f, r) < S.bearEsm && (!src || dist(f, r) < dist(src.p, r))) src = { id: f.n, p: f };
+    if (src && !(r.brg && t - r.brg.t < 6) && rnd() < (src.id === 'ship' ? .25 : .08) * dt) hear(G, r, src);
     // Own radar
     const dC = dist(r, C);
     // A radar contact is a position, even before anyone knows what it is
@@ -216,6 +233,7 @@ function bears(G, dt) {
       r.x = clamp(r.x, 5, W - 5); r.y = clamp(r.y, 5, H - 5);
       if (dC < S.bearRadar) fix(G, C, 7, 2); else if (d < want + 5 && G.bel.err > 60) r.mode = 'search';
     } else if (r.mode === 'home') { if (go(r, r.x, -12, S.bearSpeed, dt)) r.gone = true; }
+    else if (r.hunt) { if (go(r, r.hunt.x, r.hunt.y, S.bearSpeed, dt) || t - r.hunt.t > 25) r.hunt = null; }
     else { const w = r.path[r.wp % r.path.length]; if (go(r, w[0], w[1], S.bearSpeed, dt)) r.wp++; }
     r.vx = (r.x - ox) / dt; r.vy = (r.y - oy) / dt;
   }

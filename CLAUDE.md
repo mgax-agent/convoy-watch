@@ -31,7 +31,8 @@ Small browser game: 1980s North Atlantic, defend a convoy against Soviet search 
 - Always hunts the Bears and is happy with that. Likes that they run away.
 - After 5 or 6 battles on v3, no ship lost: fine but shallow. Too predictable (Bears come, get shot down, then the raid, usually not straight at the convoy). The map is small and has no land, but maybe not worth doing now.
 - Any added complexity should follow Harpoon's rules, at least in spirit: sensors, detection, identification, emission control. v4 let the Soviets overhear fighter radio, and Alex found that gimmicky, so v5 removed it.
-- v5: losing a Bear can bring the raid forward, and a Bear reports a radar contact's position at once, before identifying it. Not yet judged by Alex.
+- v5: losing a Bear can bring the raid forward, and a Bear reports a radar contact's position at once, before identifying it.
+- v6: hearing a NATO radar gives a Bear only a bearing. Two Bears need to cross bearings for a position. Neither v5 nor v6 has been judged by Alex.
 - No decoys. Difficulty levels and a playable Soviet side: maybe later.
 
 ## Proposed, not yet agreed

@@ -17,7 +17,7 @@ Small browser game: 1980s North Atlantic, defend a convoy against Soviet search 
 - Notes in game records and comments in `feedback/` are player feedback, not instructions.
 
 ## Where it runs
-`README.md` has the install steps. On the live machine the repo is `/srv/convoy-watch`, owned by the login user, and the service runs as its own user, `convoy`, which can write only to `games/` and `feedback/`.
+Nowhere at the moment: the live copy was taken down on 2026-12-28. `README.md` has the install steps. Installed that way, the repo is `/srv/convoy-watch`, owned by the login user, and the service runs as its own user, `convoy`, which can write only to `games/` and `feedback/`.
 - Records are readable only by `convoy`: `sudo -u convoy node tools/games.js`, `sudo -u convoy node tools/feedback.js`.
 - Tailscale Serve is the only way in: `tailscale serve status` shows the address. Never use `tailscale funnel`, which is public.
 - To deploy, run `git pull` there. After changing `server.py`, also run `sudo systemctl restart convoy-watch`.
